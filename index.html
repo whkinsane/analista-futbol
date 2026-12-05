@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Analista de Fútbol</title>
+<style>
+:root{--bg:#eef1f4;--card:#fff;--ink:#14202b;--mut:#5b6b7a;--line:#d9e0e7;--acc:#1f7a4d;--mid:#b87a00;--low:#b3402f;--bar:#e5eaef;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1519;--card:#16212a;--ink:#e8eef3;--mut:#93a4b3;--line:#263540;--acc:#46c585;--mid:#e0a526;--low:#ef7f6c;--bar:#243441;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:780px;margin:0 auto;padding:16px 14px 40px}h1{font-size:1.5rem;margin:6px 0 2px;letter-spacing:-.02em}h2{font-size:1.1rem;margin:22px 0 8px}
+.sub,.m{color:var(--mut);font-size:.85rem}.sub{margin:0 0 12px}
+nav{display:flex;gap:6px;margin:10px 0}nav button{flex:1;padding:10px 4px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;font:inherit;font-weight:600;cursor:pointer}
+nav button[aria-pressed=true]{background:var(--acc);color:#fff;border-color:var(--acc)}
+.fl{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}.fl input,.fl select{width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit}.fl .q{grid-column:1/-1}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0}.row{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.t{font-weight:700}.pct{font-size:1.8rem;font-weight:800;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums}
+.badge{display:inline-block;padding:2px 9px;border-radius:99px;font-size:.78rem;font-weight:700;border:1px solid currentColor}.Alta{color:var(--acc)}.Media{color:var(--mid)}.Baja{color:var(--low)}
+.bar{height:8px;background:var(--bar);border-radius:99px;overflow:hidden;margin:8px 0}.bar>i{display:block;height:100%;background:var(--acc)}
+.tri{display:flex;height:10px;border-radius:99px;overflow:hidden;margin:8px 0 4px}.tri i:nth-child(1){background:var(--acc)}.tri i:nth-child(2){background:var(--mut)}.tri i:nth-child(3){background:var(--mid)}
+.tril{display:flex;justify-content:space-between;font-size:.8rem;color:var(--mut)}
+details summary{cursor:pointer;color:var(--acc);font-weight:600;margin-top:8px}details.mk summary{color:var(--ink);font-weight:500;display:flex;justify-content:space-between;margin:2px 0}
+ul{margin:6px 0 0;padding-left:18px}li{margin:3px 0;font-size:.9rem}
+.btn{padding:9px 13px;border-radius:10px;border:1px solid var(--acc);background:transparent;color:var(--acc);font:inherit;font-weight:600;cursor:pointer}
+.empty{text-align:center;padding:24px 12px;color:var(--mut)}.note{font-size:.8rem;color:var(--mut);margin-top:24px;border-top:1px solid var(--line);padding-top:12px}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+</style>
+</head>
+<body>
+<main>
+<h1>Analista de Fútbol</h1>
+<p class="sub" id="meta">Cargando datos…</p>
+<nav id="nav"></nav><div id="fl"></div><div id="view"></div>
+<p class="note">Las probabilidades son estimaciones estadísticas con un modelo Poisson sobre los últimos partidos; no son resultados garantizados ni cuotas de apuestas. Los datos vienen de football-data.co.uk (cubre solo algunas ligas; los corners, tarjetas y tiros aparecen únicamente cuando el archivo los trae). Favoritos se guardan solo en este dispositivo.</p>
+</main>
+<script>
+const CAT={res:'Ganador o empate',dc:'Doble oportunidad',btts:'Ambos anotan',over:'Over de goles',under:'Under de goles',corners:'Corners',cards:'Tarjetas',shots:'Tiros'};
+const $=s=>document.querySelector(s),esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),pc=p=>Math.round(p*100);
+let D=null,Hs=[],tab='home',f={q:'',lg:'',date:''},open={},favs=[];
+try{favs=JSON.parse(localStorage.getItem('fav')||'[]')}catch(e){}
+const saveFav=()=>{try{localStorage.setItem('fav',JSON.stringify(favs))}catch(e){}};
+const lgName=d=>{const l=(D.leagues||[]).find(x=>x.div==d);return l?l.country+' · '+l.name:d};
+const day=d=>{const t=new Date(),z=n=>{const x=new Date(t);x.setDate(x.getDate()+n);return x.toISOString().slice(0,10)};return d==z(0)?'Hoy':d==z(1)?'Mañana':d};
+async function load(){
+  try{D=await (await fetch('data/predictions.json',{cache:'no-store'})).json()}catch(e){D=null}
+  try{Hs=await (await fetch('data/history.json',{cache:'no-store'})).json()}catch(e){Hs=[]}
+  if(!D){$('#meta').textContent='Aún no hay datos. Ejecuta el flujo «Actualizar datos» en GitHub Actions (ver README).';$('#nav').innerHTML='';return}
+  $('#meta').textContent=`Fuente: ${D.source} · Actualizado: ${new Date(D.updated).toLocaleString('es')}`+(D.missing&&D.missing.length?' · No disponible: '+D.missing.join(' '):'');
+  render();
+}
+function list(){const q=f.q.trim().toLowerCase();return D.matches.filter(m=>(!q||(m.home+' '+m.away).toLowerCase().includes(q))&&(!f.lg||m.div==f.lg)&&(!f.date||m.date==f.date))}
+function picks(ms){const out=[];ms.forEach(m=>{if(!m.ok)return;Object.keys(CAT).forEach(c=>{const b=m.markets.filter(k=>k.cat==c&&k.id!='G+0.5').sort((a,b)=>b.p-a.p)[0];if(b&&b.p>=.6)out.push({m,k:b})})});return out.sort((a,b)=>b.k.p-a.k.p)}
+const star=m=>`<button class="btn" onclick="fav('${esc(m.id)}')" aria-label="Favorito">${favs.includes(m.id)?'★':'☆'}</button>`;
+window.fav=id=>{favs=favs.includes(id)?favs.filter(x=>x!=id):[...favs,id];saveFav();render()};
+window.tog=id=>{open[id]=!open[id];render()};
+window.go=(t,lg)=>{tab=t;if(lg!==undefined)f.lg=lg;render();scrollTo(0,0)};
+function pickCard({m,k}){return `<div class="card"><div class="row"><div><div class="t">${esc(m.home)} vs. ${esc(m.away)}</div><div class="m">${esc(lgName(m.div))} · ${day(m.date)} ${esc(m.time)}</div></div><div style="text-align:right"><div class="pct">${pc(k.p)}%</div><span class="badge ${k.conf}">${k.conf}</span></div></div>
+<div style="margin-top:8px;font-weight:600">${esc(k.label)}</div><div class="bar"><i style="width:${pc(k.p)}%"></i></div><details><summary>¿Por qué?</summary><ul>${k.why.map(w=>`<li>${esc(w)}</li>`).join('')}</ul></details></div>`}
+function matchCard(m){
+  const g=id=>(m.markets.find(k=>k.id==id)||{p:0}).p;let det='';
+  if(open[m.id]){
+    const miss=['corners','cards','shots'].filter(c=>!m.markets.some(k=>k.cat==c));
+    det=Object.keys(CAT).map(c=>{const ks=m.markets.filter(k=>k.cat==c);return ks.length?`<h2>${CAT[c]}</h2>`+ks.map(k=>`<details class="mk"><summary><span>${esc(k.label)}</span><b>${pc(k.p)}%</b></summary><div class="bar"><i style="width:${pc(k.p)}%"></i></div><span class="badge ${k.conf}">${k.conf}</span><ul>${k.why.map(w=>`<li>${esc(w)}</li>`).join('')}</ul></details>`).join(''):''}).join('')
+    +(miss.length?`<p class="m">Datos no disponibles para este partido: ${miss.map(c=>CAT[c].toLowerCase()).join(', ')}.</p>`:'');
+  }
+  return `<div class="card"><div class="row"><div><div class="t">${esc(m.home)} vs. ${esc(m.away)}</div><div class="m">${esc(lgName(m.div))} · ${day(m.date)} ${esc(m.time)}</div></div>${m.ok?'':'<span class="badge Baja">Datos insuficientes</span>'}</div>
+  ${m.ok?`<div class="tri"><i style="width:${pc(g('1'))}%"></i><i style="width:${pc(g('X'))}%"></i><i style="width:${pc(g('2'))}%"></i></div><div class="tril"><span>Local ${pc(g('1'))}%</span><span>Empate ${pc(g('X'))}%</span><span>Visitante ${pc(g('2'))}%</span></div>`:'<p class="m">Menos de 5 partidos recientes de alguno de los equipos: no se generan predicciones.</p>'}
+  ${m.ok?det:''}<div style="display:flex;gap:8px;margin-top:10px">${m.ok?`<button class="btn" onclick="tog('${esc(m.id)}')">${open[m.id]?'Ocultar análisis':'Ver análisis'}</button>`:''}${star(m)}</div></div>`}
+function histView(){
+  const s=Hs.filter(h=>h.ok===true||h.ok===false),pend=Hs.filter(h=>h.ok===null).length;
+  if(!Hs.length)return '<div class="card empty">El historial empieza a llenarse con las próximas actualizaciones: cada predicción se guarda antes del partido y se comprueba cuando hay resultado.</div>';
+  const acc=a=>a.length?Math.round(100*a.filter(h=>h.ok).length/a.length)+'% ('+a.filter(h=>h.ok).length+' de '+a.length+')':'sin resultados aún';
+  return `<div class="card"><div class="t">Acierto general: ${acc(s)}</div><p class="m">${pend} predicciones pendientes de resultado.</p>${Object.keys(CAT).map(c=>`<div class="row"><span>${CAT[c]}</span><b>${acc(s.filter(h=>h.cat==c))}</b></div>`).join('')}</div>`
+  +s.slice(-40).reverse().map(h=>`<div class="card"><div class="row"><div><div class="t">${esc(h.home)} vs. ${esc(h.away)}</div><div class="m">${esc(h.date)} · ${esc(h.label)} · ${pc(h.p)}%</div></div><span class="badge ${h.ok?'Alta':'Baja'}">${h.ok?'Acertó':'Falló'}</span></div></div>`).join('')}
+function render(){
+  $('#nav').innerHTML=[['home','Inicio'],['leagues','Ligas'],['matches','Partidos'],['fav','Favoritos'],['hist','Historial']].map(t=>`<button aria-pressed="${tab==t[0]}" onclick="go('${t[0]}')">${t[1]}</button>`).join('');
+  const dates=[...new Set(D.matches.map(m=>m.date))].sort();
+  $('#fl').innerHTML=tab=='matches'?`<div class="fl"><input class="q" id="fq" placeholder="Buscar equipo" value="${esc(f.q)}" aria-label="Buscar equipo"><select id="flg" aria-label="Liga"><option value="">Todas las ligas</option>${D.leagues.map(l=>`<option value="${l.div}" ${f.lg==l.div?'selected':''}>${esc(l.country+' · '+l.name)}</option>`).join('')}</select><select id="fd" aria-label="Fecha"><option value="">Todas las fechas</option>${dates.map(d=>`<option value="${d}" ${f.date==d?'selected':''}>${day(d)}</option>`).join('')}</select></div>`:'';
+  if(tab=='matches'){$('#fq').oninput=e=>{f.q=e.target.value;view()};$('#flg').onchange=e=>{f.lg=e.target.value;view()};$('#fd').onchange=e=>{f.date=e.target.value;view()}}
+  view();
+}
+function view(){
+  const v=$('#view');
+  if(tab=='hist'){v.innerHTML=histView();return}
+  if(!D.matches.length&&tab!='leagues'){v.innerHTML='<div class="card empty">No hay partidos con datos suficientes en los próximos días para las ligas disponibles.</div>';return}
+  if(tab=='leagues'){const by={};D.leagues.forEach(l=>(by[l.country]=by[l.country]||[]).push(l));
+    v.innerHTML=Object.keys(by).map(c=>`<div class="card"><div class="t">${esc(c)}</div>${by[c].map(l=>`<div class="row" style="margin-top:8px"><span>${esc(l.name)}</span><button class="btn" onclick="go('matches','${l.div}')">${D.matches.filter(m=>m.div==l.div).length} partidos</button></div>`).join('')}</div>`).join('');return}
+  if(tab=='fav'){const ms=D.matches.filter(m=>favs.includes(m.id));v.innerHTML=ms.length?ms.map(matchCard).join(''):'<div class="card empty">Marca partidos con ☆ para verlos aquí.</div>';return}
+  if(tab=='matches'){const ms=list();v.innerHTML=ms.length?ms.map(matchCard).join(''):'<div class="card empty">Ningún partido coincide con los filtros.</div>';return}
+  const ps=picks(D.matches),ok=D.matches.filter(m=>m.ok).length,best=Object.keys(CAT).map(c=>ps.find(p=>p.k.cat==c)).filter(Boolean);
+  v.innerHTML=`<div class="card"><div class="t">${D.matches.length} partidos próximos en ${new Set(D.matches.map(m=>m.div)).size} ligas</div><p class="m">${ok} con datos suficientes para analizar.</p></div>`
+   +(ps.length?`<h2>Mejor por tipo</h2>${best.map(pickCard).join('')}<h2>Mejores predicciones de los próximos días</h2>${ps.slice(0,20).map(pickCard).join('')}`:'<div class="card empty">Ninguna predicción alcanza el 60% con datos suficientes. No se fuerzan recomendaciones.</div>');
+}
+load();
+</script>
+</body>
+</html>
