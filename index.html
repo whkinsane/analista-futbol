@@ -48,9 +48,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 <div id="gate" hidden></div>
 <div class="app" id="app" hidden><nav id="nav"></nav><main><div id="view"></div>
 <p class="note">Probabilidades estimadas con un modelo Poisson sobre los últimos partidos; no son resultados garantizados ni cuotas de apuestas. Datos de football-data.co.uk: solo algunas ligas, y corners, tarjetas y tiros aparecen únicamente cuando la fuente los trae. Escudos no disponibles en la fuente.</p></main></div>
+<script src="firebase-config.js"></script>
 <script>
-/* ===== Cuentas (Firebase, plan gratuito). Pega aquí tus 4 valores; si apiKey queda vacía, la app funciona sin cuentas. ===== */
-const FIREBASE_CONFIG={apiKey:"",authDomain:"",projectId:"",appId:""};
+/* ===== Cuentas (Firebase, plan gratuito). Los valores vienen del archivo firebase-config.js; si no existe, la app funciona sin cuentas. ===== */
+const FIREBASE_CONFIG=window.FIREBASE_CONFIG||{apiKey:"",authDomain:"",projectId:"",appId:""};
 const AUTH_ON=!!FIREBASE_CONFIG.apiKey;
 /* ======================================================================================================================== */
 const CAT={res:'Resultado',dc:'Doble oportunidad',btts:'Ambos anotan',over:'Over de goles',under:'Under de goles',corners:'Corners',cards:'Tarjetas',shots:'Tiros'};
@@ -87,6 +88,7 @@ async function initFb(){
 function showGate(){
   $('#app').hidden=true;const g=$('#gate');g.hidden=false;const T={login:'Iniciar sesión',reg:'Crear cuenta',reset:'Recuperar contraseña'};
   g.innerHTML=`<div class="card"><h1>⚽ Analista de Fútbol</h1><p class="m">Predicciones con respaldo estadístico</p><h2>${T[gmode]}</h2>
+  ${gmode=='reg'?'<input class="in" id="nm" placeholder="Nombre" autocomplete="name" style="margin:4px 0">':''}
   <input class="in" id="em" type="email" placeholder="Correo electrónico" autocomplete="email" style="margin:4px 0">
   ${gmode!='reset'?'<input class="in" id="pw" type="password" placeholder="Contraseña" autocomplete="'+(gmode=='reg'?'new-password':'current-password')+'" style="margin:4px 0">':''}
   ${gmode=='reg'?'<input class="in" id="pw2" type="password" placeholder="Confirmar contraseña" autocomplete="new-password" style="margin:4px 0">':''}
@@ -99,7 +101,7 @@ async function gate(){
   const em=$('#em').value.trim(),pw=$('#pw')?$('#pw').value:'',A=fb.Au;gmsg='';$('#gm').textContent='';
   try{
     if(gmode=='login')await A.signInWithEmailAndPassword(fb.auth,em,pw);
-    else if(gmode=='reg'){if(pw!==$('#pw2').value){$('#gm').textContent='Las contraseñas no coinciden.';return}await A.createUserWithEmailAndPassword(fb.auth,em,pw)}
+    else if(gmode=='reg'){const nm=$('#nm').value.trim();if(!nm){$('#gm').textContent='Escribe tu nombre.';return}if(pw!==$('#pw2').value){$('#gm').textContent='Las contraseñas no coinciden.';return}const c=await A.createUserWithEmailAndPassword(fb.auth,em,pw);try{await A.updateProfile(c.user,{displayName:nm})}catch(x){}render()}
     else{await A.sendPasswordResetEmail(fb.auth,em);gmsg='Si el correo tiene cuenta, recibirás un enlace para cambiar la contraseña (revisa también spam).';gmode='login';showGate();$('#gm').className='err ok'}
   }catch(e){$('#gm').textContent=ERR[e.code]||'No se pudo completar la operación ('+(e.code||'error')+').'}
 }
@@ -134,15 +136,16 @@ function detail(m){
   ${row('Goles a favor',h.gf,a.gf)}${row('Goles en contra',h.ga,a.ga)}${row('Victorias-empates-derrotas',h.w+'-'+h.d+'-'+h.l,a.w+'-'+a.d+'-'+a.l)}${row('Ambos anotan (%)',h.btts,a.btts)}${row('Más de 2.5 goles (%)',h.o25,a.o25)}${row('Corners a favor',h.cf,a.cf)}${row('Amarillas',h.y,a.y)}${row('Rojas',h.r,a.r)}${row('Tiros a puerta',h.sot,a.sot)}${row('Tiros totales',h.sf,a.sf)}</table>
   <p class="m">Local como local: ${st.hh.gf} GF / ${st.hh.ga} GC (${st.hh.n} partidos). Visitante como visitante: ${st.aa.gf} GF / ${st.aa.ga} GC (${st.aa.n} partidos). N/D = la fuente no trae ese dato.</p>${miss.length?`<p class="m">Sin predicciones de ${miss.join(', ')} por falta de datos.</p>`:''}</div>`}
 function histView(){
-  const s=Hs.filter(h=>h.ok===true||h.ok===false),pend=Hs.filter(h=>h.ok===null).length;
-  if(!Hs.length)return '<div class="card empty">El historial se irá llenando: cada predicción se guarda antes del partido y se comprueba cuando hay resultado.</div>';
+  const HH=S.hm=='mine'?Hs.filter(h=>favs.includes(h.div+'|'+h.date+'|'+h.home+'|'+h.away)):Hs;
+  const s=HH.filter(h=>h.ok===true||h.ok===false),pend=HH.filter(h=>h.ok===null).length;
+  if(!HH.length)return S.hm=='mine'?'<div class="card empty">Aún no hay resultados de tus partidos favoritos. Guarda partidos con ♡ y aquí verás si las predicciones acertaron.</div>': '<div class="card empty">El historial se irá llenando: cada predicción se guarda antes del partido y se comprueba cuando hay resultado.</div>';
   const acc=a=>a.length?Math.round(100*a.filter(h=>h.ok).length/a.length):null;
   const line=(n,a)=>{const p=acc(a);return `<div style="margin:10px 0"><div class="row"><span>${n}</span><b>${p==null?'sin resultados':p+'% ('+a.filter(h=>h.ok).length+' de '+a.length+')'}</b></div><div class="bar"><i style="width:${p||0}%"></i></div></div>`};
   return `<div class="card"><div class="t">Rendimiento del sistema</div><p class="m">${pend} predicciones pendientes de resultado.</p>${line('Acierto general',s)}${Object.keys(CAT).map(c=>line(CAT[c],s.filter(h=>h.cat==c))).join('')}</div>`
   +s.slice(-40).reverse().map(h=>`<div class="card row"><div><div class="t">${esc(h.home)} vs. ${esc(h.away)}</div><div class="m">${esc(h.date)} · ${esc(h.label)} · ${pc(h.p)}%</div></div><span class="badge ${h.ok?'Alta':'Baja'}">${h.ok?'Acertó':'Falló'}</span></div>`).join('')}
 function profile(){
   const lgs=D.leagues.map(l=>`<option value="${l.div}" ${prefs.lg==l.div?'selected':''}>${esc(l.country+' · '+l.name)}</option>`).join('');
-  return `<div class="card"><div class="t">${AUTH_ON&&user?esc(user.email):'Sin cuenta'}</div>${AUTH_ON?'<p class="m">Tus favoritos y preferencias se guardan en tu cuenta.</p>':'<p class="m">El inicio de sesión aún no está configurado en este sitio: los favoritos se guardan solo en este dispositivo.</p>'}${AUTH_ON&&user?'<button class="btn o" data-a="out">Cerrar sesión</button>':''}</div>
+  return `<div class="card"><div class="t">${AUTH_ON&&user?esc(user.displayName||'Mi cuenta'):'Sin cuenta'}</div>${AUTH_ON&&user?'<div class="m">'+esc(user.email)+'</div>':''}${AUTH_ON?'<p class="m">Tus favoritos y preferencias se guardan en tu cuenta.</p>':'<p class="m">El inicio de sesión aún no está configurado en este sitio: los favoritos se guardan solo en este dispositivo.</p>'}${AUTH_ON&&user?'<button class="btn o" data-a="out">Cerrar sesión</button>':''}</div>
   <div class="card"><div class="t">Preferencias</div><label class="m" for="pm">Probabilidad mínima para recomendar</label><select class="in" id="pm" data-a="pref">${[60,65,70,75].map(v=>`<option ${prefs.minp==v?'selected':''}>${v}</option>`).join('')}</select>
   <label class="m" for="pl">Liga por defecto en Partidos</label><select class="in" id="pl" data-a="pref"><option value="">Todas</option>${lgs}</select></div>`}
 function render(){
@@ -169,7 +172,7 @@ function render(){
     const ps=picks(D.matches,S.bc||'');
     h=`<h1>Mejores predicciones</h1><p class="m">Probabilidad mínima: ${prefs.minp}% (se cambia en Perfil). Solo partidos con datos suficientes.</p><div class="chips"><button class="chip" data-a="bc" data-c="" aria-pressed="${!S.bc}">Todas</button>${Object.keys(CAT).map(c=>`<button class="chip" data-a="bc" data-c="${c}" aria-pressed="${S.bc==c}">${CAT[c]}</button>`).join('')}</div>${ps.map(pickCard).join('')||'<div class="card empty">No hay predicciones suficientemente respaldadas en esta categoría.</div>'}`}
   else if(S.tab=='fav'){const ms=D.matches.filter(m=>favs.includes(m.id));h='<h1>Favoritos</h1>'+(ms.length?ms.map(matchCard).join(''):'<div class="card empty">Guarda partidos con ♡ para verlos aquí.</div>')}
-  else if(S.tab=='hist')h='<h1>Historial</h1>'+histView();
+  else if(S.tab=='hist')h=`<h1>Historial</h1><div class="chips"><button class="chip" data-a="hm" data-m="all" aria-pressed="${S.hm!='mine'}">Todo el sistema</button><button class="chip" data-a="hm" data-m="mine" aria-pressed="${S.hm=='mine'}">Mis favoritos</button></div>`+histView();
   else h='<h1>Mi perfil</h1>'+profile();
   v.innerHTML=h;
   const q=$('#sq');if(q&&keep){q.focus();q.setSelectionRange(q.value.length,q.value.length)}
@@ -179,7 +182,7 @@ document.addEventListener('click',async e=>{
   if(a=='nav'){S.tab=d.v;S.sel=null;if(d.v=='matches'&&!S.lg)S.lg=prefs.lg||'';scrollTo(0,0)}
   else if(a=='open'){S.sel=d.id;S.cat='res';scrollTo(0,0)}else if(a=='back')S.sel=null;
   else if(a=='fav'){favs=favs.includes(d.id)?favs.filter(x=>x!=d.id):[...favs,d.id];persist()}
-  else if(a=='cat')S.cat=d.c;else if(a=='date')S.date=d.d;else if(a=='bc')S.bc=d.c;
+  else if(a=='hm')S.hm=d.m;else if(a=='cat')S.cat=d.c;else if(a=='date')S.date=d.d;else if(a=='bc')S.bc=d.c;
   else if(a=='lgq'){S.tab='matches';S.lg=d.lg;S.sel=null;scrollTo(0,0)}
   else if(a=='gm'){gmode=d.m;gmsg='';return showGate()}else if(a=='go')return gate();
   else if(a=='out'){await fb.Au.signOut(fb.auth);favs=[];return}
