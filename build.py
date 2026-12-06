@@ -216,6 +216,10 @@ def main():
         missing.append("No se pudo descargar ningún archivo de resultados.")
     if not fx:
         missing.append("No se pudo descargar fixtures.csv (calendario de próximos partidos).")
+    if (not res or not fx) and os.path.exists("data/predictions.json"):
+        # No sobrescribir datos buenos con una descarga fallida: se conservan los anteriores.
+        print("Fuente no disponible; se conservan los datos anteriores:", missing, file=sys.stderr)
+        return
     now = datetime.now(timezone.utc).isoformat(timespec="minutes")
     os.makedirs("data", exist_ok=True)
     leagues = [dict(div=d, country=DIVS[d][0], name=DIVS[d][1]) for d in DIVS if d in res]
