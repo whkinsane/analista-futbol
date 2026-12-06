@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0a1230">
-<title>Analista de Fútbol</title>
+<title>WHKBET · Análisis de fútbol</title>
+<meta name="author" content="WHKJCCC">
+<meta name="apple-mobile-web-app-title" content="WHKBET">
 <style>
 :root{--bg:#0a1230;--card:#131f4a;--card2:#192760;--ink:#e8eeff;--mut:#9aa8d4;--line:#243366;--acc:#2f7bff;--vio:#8b5cf6;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--bar:#22305f;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px)}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}*{box-sizing:border-box}[hidden]{display:none!important}
@@ -47,7 +49,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 <body>
 <div id="gate" hidden></div>
 <div class="app" id="app" hidden><nav id="nav"></nav><main><div id="view"></div>
-<p class="note">Probabilidades estimadas con un modelo Poisson sobre los últimos partidos; no son resultados garantizados ni cuotas de apuestas. Datos de football-data.co.uk: solo algunas ligas, y corners, tarjetas y tiros aparecen únicamente cuando la fuente los trae. Escudos no disponibles en la fuente.</p></main></div>
+<p class="note">Probabilidades estimadas con un modelo Poisson sobre los últimos partidos; no son resultados garantizados ni cuotas de apuestas. Datos de football-data.co.uk: solo algunas ligas, y corners, tarjetas y tiros aparecen únicamente cuando la fuente los trae. Escudos no disponibles en la fuente.<br>© 2026 WHKJCCC. WHKBET es una marca y obra de WHKJCCC. Todos los derechos reservados.</p></main></div>
 <script src="firebase-config.js"></script>
 <script>
 /* ===== Cuentas (Firebase, plan gratuito). Los valores vienen del archivo firebase-config.js; si no existe, la app funciona sin cuentas. ===== */
@@ -87,7 +89,7 @@ async function initFb(){
 }
 function showGate(){
   $('#app').hidden=true;const g=$('#gate');g.hidden=false;const T={login:'Iniciar sesión',reg:'Crear cuenta',reset:'Recuperar contraseña'};
-  g.innerHTML=`<div class="card"><h1>⚽ Analista de Fútbol</h1><p class="m">Predicciones con respaldo estadístico</p><h2>${T[gmode]}</h2>
+  g.innerHTML=`<div class="card"><h1>⚽ WHKBET</h1><p class="m">Análisis y predicciones de fútbol · por WHKJCCC</p><h2>${T[gmode]}</h2>
   ${gmode=='reg'?'<input class="in" id="nm" placeholder="Nombre" autocomplete="name" style="margin:4px 0">':''}
   <input class="in" id="em" type="email" placeholder="Correo electrónico" autocomplete="email" style="margin:4px 0">
   ${gmode!='reset'?'<input class="in" id="pw" type="password" placeholder="Contraseña" autocomplete="'+(gmode=='reg'?'new-password':'current-password')+'" style="margin:4px 0">':''}
@@ -157,7 +159,7 @@ function render(){
   let h='';
   if(S.tab=='home'){
     const t=addD(0),today=D.matches.filter(m=>m.date==t),first=today.length?today:D.matches.filter(m=>m.date==[...new Set(D.matches.map(x=>x.date))].sort()[0]);
-    h=`<div class="hero"><div class="d">${esc(new Date().toLocaleDateString('es',{weekday:'long',day:'numeric',month:'long'}))}</div><h1>Analista de Fútbol</h1><div class="stats"><div><b>${today.length}</b><small>partidos hoy</small></div><div><b>${D.matches.length}</b><small>próximos 7 días</small></div><div><b>${new Set(D.matches.map(m=>m.div)).size}</b><small>ligas</small></div></div></div>
+    h=`<div class="hero"><div class="d">${esc(new Date().toLocaleDateString('es',{weekday:'long',day:'numeric',month:'long'}))}</div><h1>WHKBET</h1><div class="d" style="margin-top:2px">por WHKJCCC · análisis de fútbol</div><div class="stats"><div><b>${today.length}</b><small>partidos hoy</small></div><div><b>${D.matches.length}</b><small>próximos 7 días</small></div><div><b>${new Set(D.matches.map(m=>m.div)).size}</b><small>ligas</small></div></div></div>
     <input class="in" id="sq" placeholder="Buscar equipo o partido" value="${esc(S.q)}" aria-label="Buscar equipo"><h2>Ligas</h2><div class="chips">${D.leagues.map(l=>`<button class="chip" data-a="lgq" data-lg="${l.div}">${esc(l.name)}</button>`).join('')}</div>
     <h2>Mejores predicciones</h2>${picks(D.matches).slice(0,5).map(pickCard).join('')||'<div class="card empty">Ninguna predicción alcanza el '+prefs.minp+'% con datos suficientes. No se fuerzan recomendaciones.</div>'}
     <h2>${today.length?'Partidos de hoy':'Próximos partidos'}</h2>${first.slice(0,6).map(matchCard).join('')||'<div class="card empty">No hay partidos programados.</div>'}${meta}`}
