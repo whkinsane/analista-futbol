@@ -49,7 +49,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 <body>
 <div id="gate" hidden></div>
 <div class="app" id="app" hidden><nav id="nav"></nav><main><div id="view"></div>
-<p class="note">Probabilidades estimadas con un modelo Poisson sobre los últimos partidos; no son resultados garantizados ni cuotas de apuestas. Datos de football-data.co.uk: solo algunas ligas, y corners, tarjetas y tiros aparecen únicamente cuando la fuente los trae. Escudos no disponibles en la fuente.<br>© 2026 WHKJCCC. WHKBET es una marca y obra de WHKJCCC. Todos los derechos reservados.</p></main></div>
+<p class="note">Probabilidades estimadas con un modelo Poisson sobre los últimos partidos; no son resultados garantizados ni cuotas de apuestas. Datos de football-data.co.uk: solo algunas ligas, y corners, tarjetas y tiros aparecen únicamente cuando la fuente los trae. Horarios en hora de Colombia (America/Bogota). Escudos de football-data.org cuando existen; si no, iniciales.<br>© 2026 WHKJCCC. WHKBET es una marca y obra de WHKJCCC. Todos los derechos reservados.</p></main></div>
 <script src="firebase-config.js"></script>
 <script>
 /* ===== Cuentas (Firebase, plan gratuito). Los valores vienen del archivo firebase-config.js; si no existe, la app funciona sin cuentas. ===== */
@@ -59,12 +59,16 @@ const AUTH_ON=!!FIREBASE_CONFIG.apiKey;
 const CAT={res:'Resultado',dc:'Doble oportunidad',btts:'Ambos anotan',over:'Over de goles',under:'Under de goles',corners:'Corners',cards:'Tarjetas',shots:'Tiros'};
 const NAV=[['home','Inicio','🏠'],['leagues','Ligas','🌍'],['matches','Partidos','📅'],['best','Mejores','⭐'],['fav','Favoritos','♥'],['hist','Historial','📈'],['profile','Perfil','👤']];
 const $=s=>document.querySelector(s),esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),pc=p=>Math.round(p*100);
-const ymd=d=>{const z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())};
-const addD=n=>{const d=new Date();d.setDate(d.getDate()+n);return ymd(d)};
-const dayL=d=>d==addD(0)?'Hoy':d==addD(1)?'Mañana':new Date(d+'T12:00').toLocaleDateString('es',{weekday:'short',day:'numeric',month:'short'});
+const TZ='America/Bogota',SHOW_CRESTS=true;
+const fDate=new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'}),fTime=new Intl.DateTimeFormat('es',{timeZone:TZ,hour:'2-digit',minute:'2-digit',hour12:false});
+const coDate=d=>fDate.format(d),coTime=d=>fTime.format(d);
+const addD=n=>coDate(new Date(Date.now()+n*864e5));
+const dayL=d=>d==addD(0)?'Hoy':d==addD(1)?'Mañana':new Date(d+'T12:00:00-05:00').toLocaleDateString('es',{timeZone:TZ,weekday:'short',day:'numeric',month:'short'});
+const stateL=m=>m.status=='En juego'?'En juego':(m.utc&&Date.now()>new Date(m.utc).getTime()?'Iniciado':'Próximo');
+function prep(){D.matches.forEach(m=>{if(m.utc){const d=new Date(m.utc);m.dco=coDate(d);m.tco=coTime(d)}else{m.dco=m.date;m.tco=''}})}
 const hue=s=>{let h=0;for(const c of String(s))h=(h*31+c.charCodeAt(0))%360;return h};
 const ini=s=>String(s).split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase();
-const badge=(n,l)=>`<div class="bd ${l?'l':''}" style="background:hsl(${hue(n)} 55% 40%)">${esc(ini(n))}</div>`;
+const badge=(n,l,u)=>{const f=`<div class="bd ${l?'l':''}" style="background:hsl(${hue(n)} 55% 40%)">${esc(ini(n))}</div>`;return SHOW_CRESTS&&u&&/^https:\/\//.test(u)?`<img class="bd ${l?'l':''}" style="object-fit:contain;background:#ffffff1f;padding:3px" src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-f="${encodeURIComponent(f)}" onerror="this.outerHTML=decodeURIComponent(this.dataset.f)">`:f};
 let D=null,Hs=[],S={tab:'home',sel:null,cat:'res',q:'',lg:'',date:'',menu:''},favs=[],prefs={minp:60,lg:''},user=null,fb=null,gmode='login',gmsg='';
 const lgName=d=>{const l=((D&&D.leagues)||[]).find(x=>x.div==d);return l?l.country+' · '+l.name:d};
 /* --- almacenamiento de favoritos y preferencias --- */
@@ -112,17 +116,18 @@ function showApp(){$('#gate').hidden=true;$('#app').hidden=false;render()}
 async function load(){
   try{D=await (await fetch('data/predictions.json',{cache:'no-store'})).json()}catch(e){D=null}
   try{Hs=await (await fetch('data/history.json',{cache:'no-store'})).json()}catch(e){Hs=[]}
+  if(D)prep();
   if(AUTH_ON){if(!fb)await initFb()}else{localLoad();S.lg=prefs.lg||'';showApp()}
 }
-const mlist=()=>{const q=S.q.trim().toLowerCase();return D.matches.filter(m=>(!q||(m.home+' '+m.away).toLowerCase().includes(q))&&(!S.lg||m.div==S.lg)&&(!S.date||m.date==S.date))};
+const mlist=()=>{const q=S.q.trim().toLowerCase();return D.matches.filter(m=>(!q||(m.home+' '+m.away).toLowerCase().includes(q))&&(!S.lg||m.div==S.lg)&&(!S.date||m.dco==S.date))};
 function picks(ms,cat){const out=[];ms.forEach(m=>{if(!m.ok)return;Object.keys(CAT).forEach(c=>{if(cat&&c!=cat)return;const b=m.markets.filter(k=>k.cat==c&&k.id!='G+0.5').sort((a,b)=>b.p-a.p)[0];if(b&&b.p*100>=prefs.minp)out.push({m,k:b})})});return out.sort((a,b)=>b.k.p-a.k.p)}
 const ring=k=>`<div class="ring ${k.conf}" style="--p:${pc(k.p)}"><b>${pc(k.p)}%</b></div>`;
 const whyL=k=>`<ul>${k.why.map(w=>`<li>${esc(w)}</li>`).join('')}</ul>`;
-function pickCard({m,k}){return `<div class="card"><div class="row"><div style="min-width:0"><div class="t">${esc(m.home)} vs. ${esc(m.away)}</div><div class="m">${esc(lgName(m.div))} · ${esc(dayL(m.date))} ${esc(m.time)}</div><div style="margin:6px 0 2px;font-weight:600">${esc(k.label)} <span class="badge ${k.conf}">${k.conf}</span></div></div>${ring(k)}</div><details><summary>¿Por qué?</summary>${whyL(k)}</details><button class="btn o s" style="margin-top:8px" data-a="open" data-id="${esc(m.id)}">Ver análisis completo</button></div>`}
+function pickCard({m,k}){return `<div class="card"><div class="row"><div style="min-width:0"><div class="t">${esc(m.home)} vs. ${esc(m.away)}</div><div class="m">${esc(lgName(m.div))} · ${esc(dayL(m.dco))} ${esc(m.tco)}</div><div style="margin:6px 0 2px;font-weight:600">${esc(k.label)} <span class="badge ${k.conf}">${k.conf}</span></div></div>${ring(k)}</div><details><summary>¿Por qué?</summary>${whyL(k)}</details><button class="btn o s" style="margin-top:8px" data-a="open" data-id="${esc(m.id)}">Ver análisis completo</button></div>`}
 function matchCard(m){
   const g=id=>(m.markets.find(k=>k.id==id)||{p:0}).p;
-  return `<div class="card"><div class="row"><span class="m">${esc(lgName(m.div))}</span><span class="m">${esc(dayL(m.date))} ${esc(m.time)} · Programado</span></div>
-  <div class="row" style="margin:10px 0"><div class="tm">${badge(m.home)}<b>${esc(m.home)}</b></div><span class="m">vs.</span><div class="tm" style="justify-content:flex-end">${'<b>'+esc(m.away)+'</b>'}${badge(m.away)}</div></div>
+  return `<div class="card"><div class="row"><span class="m">${esc(lgName(m.div))}</span><span class="m">${esc(dayL(m.dco))} ${esc(m.tco)} · ${stateL(m)}</span></div>
+  <div class="row" style="margin:10px 0"><div class="tm">${badge(m.home,0,m.crest&&m.crest.h)}<b>${esc(m.home)}</b></div><span class="m">vs.</span><div class="tm" style="justify-content:flex-end">${'<b>'+esc(m.away)+'</b>'}${badge(m.away,0,m.crest&&m.crest.a)}</div></div>
   ${m.ok?`<div class="tri"><i style="width:${pc(g('1'))}%"></i><i style="width:${pc(g('X'))}%"></i><i style="width:${pc(g('2'))}%"></i></div><div class="tril"><span>Local ${pc(g('1'))}%</span><span>Empate ${pc(g('X'))}%</span><span>Visitante ${pc(g('2'))}%</span></div>`:'<p class="m">Datos insuficientes (menos de 5 partidos recientes): no se generan predicciones.</p>'}
   <div style="display:flex;gap:8px;margin-top:10px">${m.ok?`<button class="btn s" data-a="open" data-id="${esc(m.id)}">Ver análisis</button>`:''}<button class="btn o s" data-a="fav" data-id="${esc(m.id)}" aria-label="Favorito">${favs.includes(m.id)?'♥ Guardado':'♡ Guardar'}</button></div></div>`}
 function detail(m){
@@ -133,9 +138,9 @@ function detail(m){
   const sc=m.score?`<div class="card"><div class="t">Marcador más probable</div><div class="row" style="margin-top:6px">${m.score.map((x,i)=>`<div style="text-align:center"><div class="pct" style="font-size:${i?1.2:1.8}rem">${esc(x.s)}</div><div class="m">${pc(x.p)}%</div></div>`).join('')}</div><p class="m">Los marcadores exactos tienen probabilidades bajas: es solo una referencia.</p></div>`:'';
   const pts=t=>t&&t.n?t.w*3+t.d:null,rs=m.rest||{};
   const cmp=(l,x,y)=>x==null||y==null?`<div class="row m" style="margin:8px 0"><span>N/D</span><span>${l}</span><span>N/D</span></div>`:`<div style="margin:9px 0"><div class="row"><b>${x}</b><span class="m">${l}</span><b>${y}</b></div><div style="display:flex;gap:4px;margin-top:3px"><div style="flex:1;display:flex;justify-content:flex-end"><i style="display:block;height:8px;width:${x/Math.max(x,y,.01)*100}%;background:var(--acc);border-radius:99px"></i></div><div style="flex:1"><i style="display:block;height:8px;width:${y/Math.max(x,y,.01)*100}%;background:var(--vio);border-radius:99px"></i></div></div></div>`;
-  const comp=`<h2>Comparador de equipos</h2><div class="card"><div class="row"><b style="color:#9cc0ff">${esc(m.home)}</b><b style="color:#c4b0ff">${esc(m.away)}</b></div>${cmp('Goles a favor',h.gf,a.gf)}${cmp('Goles en contra',h.ga,a.ga)}${cmp('Puntos en los últimos 5 (máx. 15)',pts(st.h5),pts(st.a5))}${cmp('Ambos anotan (%)',h.btts,a.btts)}${cmp('Más de 2.5 goles (%)',h.o25,a.o25)}${cmp('Corners a favor',h.cf,a.cf)}${cmp('Tiros a puerta',h.sot,a.sot)}${cmp('Amarillas',h.y,a.y)}</div>`;
-  return `<button class="chip" data-a="back">← Volver</button><div class="card"><div class="m" style="text-align:center">${esc(lgName(m.div))} · ${esc(dayL(m.date))} ${esc(m.time)}</div>
-  <div class="row" style="margin-top:12px"><div style="text-align:center;flex:1">${badge(m.home,1)}<div class="t" style="margin-top:6px">${esc(m.home)}</div><div class="m">${m.lh} goles esp.</div></div><b class="m">vs.</b><div style="text-align:center;flex:1">${badge(m.away,1)}<div class="t" style="margin-top:6px">${esc(m.away)}</div><div class="m">${m.la} goles esp.</div></div></div>
+  const comp=`<h2>Comparador de equipos</h2><div class="card"><div class="row"><div class="tm">${badge(m.home,0,m.crest&&m.crest.h)}<b style="color:#9cc0ff">${esc(m.home)}</b></div><div class="tm" style="justify-content:flex-end"><b style="color:#c4b0ff">${esc(m.away)}</b>${badge(m.away,0,m.crest&&m.crest.a)}</div></div>${cmp('Goles a favor',h.gf,a.gf)}${cmp('Goles en contra',h.ga,a.ga)}${cmp('Puntos en los últimos 5 (máx. 15)',pts(st.h5),pts(st.a5))}${cmp('Ambos anotan (%)',h.btts,a.btts)}${cmp('Más de 2.5 goles (%)',h.o25,a.o25)}${cmp('Corners a favor',h.cf,a.cf)}${cmp('Tiros a puerta',h.sot,a.sot)}${cmp('Amarillas',h.y,a.y)}</div>`;
+  return `<button class="chip" data-a="back">← Volver</button><div class="card"><div class="m" style="text-align:center">${esc(lgName(m.div))} · ${esc(dayL(m.dco))} ${esc(m.tco)}</div>
+  <div class="row" style="margin-top:12px"><div style="text-align:center;flex:1">${badge(m.home,1,m.crest&&m.crest.h)}<div class="t" style="margin-top:6px">${esc(m.home)}</div><div class="m">${m.lh} goles esp.</div></div><b class="m">vs.</b><div style="text-align:center;flex:1">${badge(m.away,1,m.crest&&m.crest.a)}<div class="t" style="margin-top:6px">${esc(m.away)}</div><div class="m">${m.la} goles esp.</div></div></div>
   <button class="btn o s w" style="margin-top:12px" data-a="fav" data-id="${esc(m.id)}">${favs.includes(m.id)?'♥ En favoritos':'♡ Guardar en favoritos'}</button></div>${warns}${sc}
   <div class="chips">${cats.map(c=>`<button class="chip" aria-pressed="${S.cat==c}" data-a="cat" data-c="${c}">${CAT[c]}</button>`).join('')}</div>
   ${m.markets.filter(k=>k.cat==S.cat).map(k=>`<div class="card"><div class="row"><div><div class="t">${esc(k.label)}</div><span class="badge ${k.conf}">Confianza ${k.conf.toLowerCase()}</span></div>${ring(k)}</div><details><summary>¿Por qué?</summary>${whyL(k)}</details></div>`).join('')}
@@ -149,29 +154,32 @@ function histView(){
   const acc=a=>a.length?Math.round(100*a.filter(h=>h.ok).length/a.length):null;
   const line=(n,a)=>{const p=acc(a);return `<div style="margin:10px 0"><div class="row"><span>${n}</span><b>${p==null?'sin resultados':p+'% ('+a.filter(h=>h.ok).length+' de '+a.length+')'}</b></div><div class="bar"><i style="width:${p||0}%"></i></div></div>`};
   return `<div class="card"><div class="t">Rendimiento del sistema</div><p class="m">Total registradas: <b>${HH.length}</b> · Acertadas: <b>${s.filter(h=>h.ok).length}</b> · Fallidas: <b>${s.filter(h=>!h.ok).length}</b> · Pendientes: <b>${pend}</b>. Los resultados guardados nunca se modifican.</p>${line('Precisión general',s)}<div class="t" style="margin-top:14px">Por mercado</div>${Object.keys(CAT).map(c=>line(CAT[c],s.filter(h=>h.cat==c))).join('')}<div class="t" style="margin-top:14px">Por competición</div>${[...new Set(s.map(h=>h.div))].map(d=>line(lgName(d),s.filter(h=>h.div==d))).join('')||'<p class="m">Aún sin resultados.</p>'}</div>`
-  +s.slice(-40).reverse().map(h=>`<div class="card row"><div><div class="t">${esc(h.home)} vs. ${esc(h.away)}</div><div class="m">${esc(h.date)} · ${esc(h.label)} · ${pc(h.p)}%</div></div><span class="badge ${h.ok?'Alta':'Baja'}">${h.ok?'Acertó':'Falló'}</span></div>`).join('')}
+  +s.slice(-40).reverse().map(h=>`<div class="card row"><div><div class="t">${esc(h.home)} vs. ${esc(h.away)}</div><div class="m">${esc(h.utc?coDate(new Date(h.utc)):h.date)} · ${esc(h.label)} · ${pc(h.p)}%</div></div><span class="badge ${h.ok?'Alta':'Baja'}">${h.ok?'Acertó':'Falló'}</span></div>`).join('')}
+function srcCard(){
+  const dg=D.diag||{},pt=Object.entries(dg.partidos||{}).map(([k,v])=>esc(lgName(k))+': '+v).join(' · ')||'ninguno por ahora';
+  return `<div class="card"><div class="t">Estado de los datos</div><p class="m">Actualizado: ${esc(new Date(D.updated).toLocaleString('es',{timeZone:TZ}))} (hora de Colombia). Fuente: ${esc(D.source)}.</p><p class="m">Partidos por competición: ${pt}.</p>${(D.missing||[]).length?'<p class="m">No disponible: '+esc(D.missing.join(' '))+'</p>':''}<p class="m">Según la propia fuente, los calendarios de football-data.co.uk se actualizan los viernes (fin de semana) y los martes (entre semana): justo después de un fin de semana algunas ligas pueden no mostrar partidos nuevos hasta la siguiente actualización.</p></div>`}
 function profile(){
   const lgs=D.leagues.map(l=>`<option value="${l.div}" ${prefs.lg==l.div?'selected':''}>${esc(l.country+' · '+l.name)}</option>`).join('');
   return `<div class="card"><div class="t">${AUTH_ON&&user?esc(user.displayName||'Mi cuenta'):'Sin cuenta'}</div>${AUTH_ON&&user?'<div class="m">'+esc(user.email)+'</div>':''}${AUTH_ON?'<p class="m">Tus favoritos y preferencias se guardan en tu cuenta.</p>':'<p class="m">El inicio de sesión aún no está configurado en este sitio: los favoritos se guardan solo en este dispositivo.</p>'}${AUTH_ON&&user?'<button class="btn o" data-a="out">Cerrar sesión</button>':''}</div>
-  <div class="card"><div class="t">Preferencias</div><label class="m" for="pm">Probabilidad mínima para recomendar</label><select class="in" id="pm" data-a="pref">${[60,65,70,75].map(v=>`<option ${prefs.minp==v?'selected':''}>${v}</option>`).join('')}</select>
+  ${srcCard()}<div class="card"><div class="t">Preferencias</div><label class="m" for="pm">Probabilidad mínima para recomendar</label><select class="in" id="pm" data-a="pref">${[60,65,70,75].map(v=>`<option ${prefs.minp==v?'selected':''}>${v}</option>`).join('')}</select>
   <label class="m" for="pl">Liga por defecto en Partidos</label><select class="in" id="pl" data-a="pref"><option value="">Todas</option>${lgs}</select></div>`}
 function render(){
   if(!D){$('#nav').innerHTML='';$('#view').innerHTML='<div class="card empty">Aún no hay datos. Ejecuta el flujo «Actualizar datos» en la pestaña Actions de GitHub.</div>';return}
   $('#nav').innerHTML=NAV.map(n=>`<button data-a="nav" data-v="${n[0]}" aria-current="${S.tab==n[0]&&!S.sel}"><span>${n[2]}</span>${n[1]}</button>`).join('');
   const v=$('#view'),keep=document.activeElement&&document.activeElement.id=='sq';
   if(S.sel){const m=D.matches.find(x=>x.id==S.sel);v.innerHTML=m?detail(m):'';return}
-  const meta=`<p class="m">Fuente: ${esc(D.source)} · Actualizado: ${esc(new Date(D.updated).toLocaleString('es'))}${D.missing&&D.missing.length?' · No disponible: '+esc(D.missing.join(' ')):''}</p>`;
+  const meta=`<p class="m">Fuente: ${esc(D.source)} · Actualizado: ${esc(new Date(D.updated).toLocaleString('es',{timeZone:TZ}))}${D.missing&&D.missing.length?' · No disponible: '+esc(D.missing.join(' ')):''}</p>`;
   let h='';
   if(S.tab=='home'){
-    const t=addD(0),today=D.matches.filter(m=>m.date==t),first=today.length?today:D.matches.filter(m=>m.date==[...new Set(D.matches.map(x=>x.date))].sort()[0]);
-    h=`<div class="hero"><div class="d">${esc(new Date().toLocaleDateString('es',{weekday:'long',day:'numeric',month:'long'}))}</div><h1>WHKBET</h1><div class="d" style="margin-top:2px">por WHKJCCC · análisis de fútbol</div><div class="stats"><div><b>${today.length}</b><small>partidos hoy</small></div><div><b>${D.matches.length}</b><small>próximos 7 días</small></div><div><b>${new Set(D.matches.map(m=>m.div)).size}</b><small>ligas</small></div></div></div>
+    const t=addD(0),today=D.matches.filter(m=>m.dco==t),first=today.length?today:D.matches.filter(m=>m.dco==[...new Set(D.matches.map(x=>x.dco))].sort()[0]);
+    h=`<div class="hero"><div class="d">${esc(new Date().toLocaleDateString('es',{timeZone:TZ,weekday:'long',day:'numeric',month:'long'}))}</div><h1>WHKBET</h1><div class="d" style="margin-top:2px">por WHKJCCC · análisis de fútbol</div><div class="stats"><div><b>${today.length}</b><small>partidos hoy</small></div><div><b>${D.matches.length}</b><small>próximos 7 días</small></div><div><b>${new Set(D.matches.map(m=>m.div)).size}</b><small>ligas</small></div></div></div>
     <input class="in" id="sq" placeholder="Buscar equipo o partido" value="${esc(S.q)}" aria-label="Buscar equipo"><h2>Ligas</h2><div class="chips">${D.leagues.map(l=>`<button class="chip" data-a="lgq" data-lg="${l.div}">${esc(l.name)}</button>`).join('')}</div>
     <h2>Mejores predicciones</h2>${picks(D.matches).slice(0,5).map(pickCard).join('')||'<div class="card empty">Ninguna predicción alcanza el '+prefs.minp+'% con datos suficientes. No se fuerzan recomendaciones.</div>'}
     <h2>${today.length?'Partidos de hoy':'Próximos partidos'}</h2>${first.slice(0,6).map(matchCard).join('')||'<div class="card empty">No hay partidos programados.</div>'}${meta}`}
   else if(S.tab=='leagues'){const by={};D.leagues.forEach(l=>(by[l.country]=by[l.country]||[]).push(l));
     h='<h1>Ligas</h1>'+Object.keys(by).map(c=>`<div class="card"><div class="t">${esc(c)}</div>${by[c].map(l=>`<div class="row" style="margin-top:10px"><span>${esc(l.name)}</span><button class="btn o s" data-a="lgq" data-lg="${l.div}">${D.matches.filter(m=>m.div==l.div).length} partidos</button></div>`).join('')}</div>`).join('')}
   else if(S.tab=='matches'){
-    const ds=[...new Set(D.matches.map(m=>m.date))].sort(),ms=mlist();
+    const ds=[...new Set(D.matches.map(m=>m.dco))].sort(),ms=mlist();
     h=`<h1>Partidos</h1><div class="chips"><button class="chip" data-a="date" data-d="" aria-pressed="${!S.date}">Todos</button>${ds.map(d=>`<button class="chip" data-a="date" data-d="${d}" aria-pressed="${S.date==d}">${esc(dayL(d))}</button>`).join('')}</div>
     <div class="sel"><input class="in" id="sq" placeholder="Buscar equipo" value="${esc(S.q)}" aria-label="Buscar equipo"><select class="in" id="sl" data-a="lgsel" aria-label="Liga"><option value="">Todas las ligas</option>${D.leagues.map(l=>`<option value="${l.div}" ${S.lg==l.div?'selected':''}>${esc(l.country+' · '+l.name)}</option>`).join('')}</select></div>
     <p class="m">Calendario de los próximos 7 días. Los partidos pasados no se listan: sus resultados alimentan el historial.</p>${ms.map(matchCard).join('')||'<div class="card empty">Ningún partido coincide con los filtros.</div>'}`}
