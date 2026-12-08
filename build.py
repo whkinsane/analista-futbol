@@ -3,6 +3,7 @@
 y guarda data/predictions.json y data/history.json. Solo biblioteca estándar."""
 import csv, io, json, math, os, sys, time, unicodedata, urllib.request
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 BASE = "https://www.football-data.co.uk"
 DIVS = {"E0": ("Inglaterra", "Premier League"), "E1": ("Inglaterra", "Championship"), "E2": ("Inglaterra", "League One"),
@@ -15,8 +16,18 @@ DIVS = {"E0": ("Inglaterra", "Premier League"), "E1": ("Inglaterra", "Championsh
         "G1": ("Grecia", "Super League")}
 HOR = 7  # días hacia adelante
 FD_KEY = os.environ.get("FOOTBALL_DATA_KEY", "").strip()  # clave gratuita de football-data.org (secreto de GitHub)
-FD_COMP = {"CL": ("Europa", "UEFA Champions League"), "CLI": ("Sudamérica", "Copa Libertadores"),
-           "BSA": ("Brasil", "Brasileirão Serie A")}
+FD_COMP = {"CL": ("Europa", "UEFA Champions League"), "CLI": ("Sudamérica", "Copa Libertadores")}
+# Calendarios de apoyo (football-data.org, gratis): código de la API -> división de los CSV
+FD_DOM = {"PL": "E0", "ELC": "E1", "BL1": "D1", "PD": "SP1", "SA": "I1", "FL1": "F1", "DED": "N1", "PPL": "P1"}
+# Ligas extra de football-data.co.uk: código -> (país, nombre, Country y League en new_league_fixtures.csv)
+EXTRA = {"ARG": ("Argentina", "Liga Profesional", "Argentina", "Liga Profesional"),
+         "BRA": ("Brasil", "Brasileirão Serie A", "Brazil", "Serie A"),
+         "MEX": ("México", "Liga MX", "Mexico", "Liga MX"),
+         "AUT": ("Austria", "Bundesliga austriaca", "Austria", "Bundesliga"),
+         "DNK": ("Dinamarca", "Superliga", "Denmark", "Superliga"),
+         "NOR": ("Noruega", "Eliteserien", "Norway", "Eliteserien"),
+         "POL": ("Polonia", "Ekstraklasa", "Poland", "Ekstraklasa"),
+         "SWZ": ("Suiza", "Super League", "Switzerland", "Super League")}
 ALIAS = {"manchester city": "man city", "manchester united": "man united", "tottenham hotspur": "tottenham",
          "newcastle united": "newcastle", "paris saint germain": "paris sg", "bayern munchen": "bayern munich",
          "borussia dortmund": "dortmund", "bayer 04 leverkusen": "leverkusen", "atletico de madrid": "ath madrid",
@@ -54,8 +65,17 @@ def fl(r, k):
         return None
 
 
-def rows(txt):
-    return [r for r in csv.DictReader(io.StringIO(txt)) if r.get("HomeTeam")] if txt else []
+def rows(txt, hk="HomeTeam"):
+    return [r for r in csv.DictReader(io.StringIO(txt)) if r.get(hk)] if txt else []
+
+
+def to_utc(d, t):
+    """Hora de la fuente (Reino Unido) -> UTC, con las reglas de horario de verano reales."""
+    try:
+        hh, mm = [int(v) for v in str(t).strip().split(":")[:2]]
+        return datetime(d.year, d.month, d.day, hh, mm, tzinfo=ZoneInfo("Europe/London")).astimezone(timezone.utc)
+    except Exception:
+        return None
 
 
 def key(n):
@@ -75,26 +95,32 @@ def resolve(name, ckeys):
 
 
 def blank(**kw):
-    m = dict(hc=None, ac=None, hy=None, ay=None, hr=None, ar=None, hst=None, ast=None, hs=None)
+    m = dict(hc=None, ac=None, hy=None, ay=None, hr=None, ar=None, hst=None, ast=None, hs=None, hxg=None, axg=None)
     m["as"] = None
     m.update(kw)
     return m
 
 
-def api_rows(code, data):
+def api_rows(code, data, crests):
     res, fx = [], []
     for x in data.get("matches", []):
         try:
-            d = datetime.strptime(x["utcDate"][:10], "%Y-%m-%d").date()
+            utc = datetime.strptime(x["utcDate"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
             h, a = x["homeTeam"].get("name"), x["awayTeam"].get("name")
             if not h or not a:
                 continue
+            for t in (x["homeTeam"], x["awayTeam"]):
+                c = str(t.get("crest") or "")
+                if c.startswith("https://") and t.get("name"):
+                    k = key(t["name"])
+                    crests[ALIAS.get(k, k)] = c
             sc = x.get("score") or {}
             ft = sc.get("fullTime") or {}
-            if x.get("status") == "FINISHED" and sc.get("duration") == "REGULAR" and ft.get("home") is not None and ft.get("away") is not None:
-                res.append(blank(div=code, d=d, h=h, a=a, hg=float(ft["home"]), ag=float(ft["away"])))
-            elif x.get("status") in ("SCHEDULED", "TIMED"):
-                fx.append(dict(div=code, d=d, t=x["utcDate"][11:16] + " UTC", h=h, a=a))
+            st = x.get("status")
+            if st == "FINISHED" and sc.get("duration") == "REGULAR" and ft.get("home") is not None and ft.get("away") is not None:
+                res.append(blank(div=code, d=utc.date(), h=h, a=a, hg=float(ft["home"]), ag=float(ft["away"])))
+            elif st in ("SCHEDULED", "TIMED", "IN_PLAY", "PAUSED"):
+                fx.append(dict(div=code, d=utc.date(), utc=utc, h=h, a=a, status="Próximo" if st in ("SCHEDULED", "TIMED") else "En juego"))
         except Exception:
             continue
     return sorted(res, key=lambda m: m["d"]), fx
@@ -107,7 +133,14 @@ def norm(r, div):
         return None
     return dict(div=div, d=d, h=r["HomeTeam"], a=r["AwayTeam"], hg=hg, ag=ag, hc=fl(r, "HC"), ac=fl(r, "AC"),
                 hy=fl(r, "HY"), ay=fl(r, "AY"), hr=fl(r, "HR"), ar=fl(r, "AR"), hst=fl(r, "HST"), ast=fl(r, "AST"),
-                hs=fl(r, "HS"), **{"as": fl(r, "AS")})
+                hs=fl(r, "HS"), hxg=fl(r, "HxG"), axg=fl(r, "AxG"), **{"as": fl(r, "AS")})
+
+
+def norm_new(r, code):
+    d, hg, ag = pdate(r.get("Date", "")), fl(r, "HG"), fl(r, "AG")
+    if not d or hg is None or ag is None:
+        return None
+    return blank(div=code, d=d, h=r["Home"], a=r["Away"], hg=hg, ag=ag)
 
 
 def tot(r, k):
@@ -136,13 +169,13 @@ def team(ms, t, side):
         h = m["h"] == t
         g = lambda a, b: m[a] if h else m[b]
         out.append(dict(gf=g("hg", "ag"), ga=g("ag", "hg"), cf=g("hc", "ac"), ca=g("ac", "hc"), y=g("hy", "ay"),
-                        r=g("hr", "ar"), sf=g("hs", "as"), sot=g("hst", "ast")))
+                        r=g("hr", "ar"), sf=g("hs", "as"), sot=g("hst", "ast"), xf=g("hxg", "axg"), xa=g("axg", "hxg")))
     return out
 
 
 def summ(ps):
     s = {"n": len(ps)}
-    for k in ("gf", "ga", "cf", "ca", "y", "r", "sf", "sot"):
+    for k in ("gf", "ga", "cf", "ca", "y", "r", "sf", "sot", "xf", "xa"):
         v = [p[k] for p in ps if p[k] is not None]
         s[k] = round(sum(v) / len(v), 2) if v else None
         s[k + "_n"] = len(v)
@@ -265,102 +298,163 @@ def predict(m, ms, lgh, lga, cap=False, warns=None):
     return out
 
 
+def fd_json(code, qs=""):
+    txt = get(f"https://api.football-data.org/v4/competitions/{code}/matches{qs}", {"X-Auth-Token": FD_KEY})
+    try:
+        d = json.loads(txt) if txt else None
+    except Exception:
+        d = None
+    time.sleep(7)  # límite gratuito: 10 llamadas por minuto
+    return d if d and "matches" in d else None
+
+
 def main():
-    today = date.today()
+    today, now = date.today(), datetime.now(timezone.utc)
     y = today.year if today.month >= 7 else today.year - 1
     seasons = [f"{(y - 1) % 100:02d}{y % 100:02d}", f"{y % 100:02d}{(y + 1) % 100:02d}"]
-    res = {}
+    res, missing, diag = {}, [], {"resultados": {}, "calendarios": {}}
     for div in DIVS:
         ms = []
-        for s in seasons:
-            ms += [m for m in (norm(r, div) for r in rows(get(f"{BASE}/mmz4281/{s}/{div}.csv"))) if m]
+        for s_ in seasons:
+            ms += [m for m in (norm(r, div) for r in rows(get(f"{BASE}/mmz4281/{s_}/{div}.csv"))) if m]
         if ms:
             res[div] = sorted(ms, key=lambda m: m["d"])
-    fx = rows(get(f"{BASE}/fixtures.csv"))
-    matches, missing = [], []
-    api_res, api_fx = {}, []
-    if FD_KEY:
-        for code, (ctry, cname) in FD_COMP.items():
-            txt = get(f"https://api.football-data.org/v4/competitions/{code}/matches", {"X-Auth-Token": FD_KEY})
-            try:
-                data = json.loads(txt) if txt else None
-            except Exception:
-                data = None
-            if not data or "matches" not in data:
-                missing.append(f"{cname}: no disponible (la clave gratuita no la incluye o la fuente falló).")
-            else:
-                r, f = api_rows(code, data)
-                if r or f:
-                    api_res[code] = r
-                    api_fx += f
-            time.sleep(7)  # límite gratuito: 10 llamadas por minuto
-    else:
-        missing.append("Champions League y otras competiciones de football-data.org: falta la clave gratuita FOOTBALL_DATA_KEY.")
-    for r in fx:
-        div, d = r.get("Div"), pdate(r.get("Date", ""))
-        if div not in res or not d or not (today <= d <= today + timedelta(days=HOR)):
-            continue
-        ms = res[div]
-        lgh = sum(m["hg"] for m in ms) / len(ms) or 1.4
-        lga = sum(m["ag"] for m in ms) / len(ms) or 1.1
-        matches.append(predict(dict(div=div, d=d, t=r.get("Time", ""), h=r["HomeTeam"], a=r["AwayTeam"]), ms, lgh, lga))
+        diag["resultados"][div] = len(ms)
+    for code, (_, name, _, _) in EXTRA.items():
+        ms = [m for m in (norm_new(r, code) for r in rows(get(f"{BASE}/new/{code}.csv"), "Home")) if m and m["d"] >= today - timedelta(days=400)]
+        if ms:
+            res[code] = sorted(ms, key=lambda m: m["d"])
+        else:
+            missing.append(f"{name}: no se pudieron descargar los resultados.")
+        diag["resultados"][code] = len(ms)
+    FX = []
+    fx_main = rows(get(f"{BASE}/fixtures.csv"))
+    fx_new = rows(get(f"{BASE}/new_league_fixtures.csv"), "Home")
+    diag["calendarios"]["fixtures.csv"] = len(fx_main)
+    diag["calendarios"]["new_league_fixtures.csv"] = len(fx_new)
+    for r in fx_main:
+        d = pdate(r.get("Date", ""))
+        if r.get("Div") in res and d:
+            FX.append(dict(div=r["Div"], d=d, utc=to_utc(d, r.get("Time", "")), h=r["HomeTeam"], a=r["AwayTeam"], status="Próximo"))
+    nmap = {(c[2], c[3]): k for k, c in EXTRA.items()}
+    for r in fx_new:
+        d, code = pdate(r.get("Date", "")), nmap.get((r.get("Country"), r.get("League")))
+        if code in res and d:
+            FX.append(dict(div=code, d=d, utc=to_utc(d, r.get("Time", "")), h=r["Home"], a=r["Away"], status="Próximo"))
     dom = {}
     for ms_ in res.values():
         for m in ms_:
             dom.setdefault(m["h"], []).append(m)
             dom.setdefault(m["a"], []).append(m)
     ckeys = {key(t): t for t in dom}
-    for f in api_fx:
-        if not (today <= f["d"] <= today + timedelta(days=HOR)):
-            continue
-        own = api_res.get(f["div"], [])
-        cap, warns = f["div"] == "CL", []
-        pool = list(own)
-        if cap:
-            for T in (f["h"], f["a"]):
-                C = resolve(T, ckeys)
-                if C:
-                    pool += [dict(x, h=T if x["h"] == C else x["h"], a=T if x["a"] == C else x["a"]) for x in dom[C]]
+    crests, api_res, api_fx = {}, {}, []
+    if FD_KEY:
+        for code, (_, cname) in FD_COMP.items():
+            data = fd_json(code)
+            if not data:
+                missing.append(f"{cname}: no disponible (la clave gratuita no la incluye o la fuente falló).")
+                continue
+            r, f = api_rows(code, data, crests)
+            api_res[code] = r
+            api_fx += f
+            diag["calendarios"][code] = len(f)
+        have = {(f["div"], key(f["h"]), key(f["a"])) for f in FX}
+        for code, div in FD_DOM.items():
+            if div not in res:
+                continue
+            data = fd_json(code, "?status=SCHEDULED,TIMED,IN_PLAY,PAUSED")
+            if not data:
+                missing.append(f"Calendario de apoyo {code}: no disponible con tu clave.")
+                continue
+            _, f = api_rows(code, data, crests)
+            dct = {key(t): t for t in {m[k] for m in res[div] for k in ("h", "a")}}
+            add = dup = unres = 0
+            for x in f:
+                H, A = resolve(x["h"], dct), resolve(x["a"], dct)
+                if not H or not A:
+                    unres += 1
+                elif (div, key(H), key(A)) in have:
+                    dup += 1
                 else:
-                    warns.append(f"No se encontraron partidos de liga de {T}: se usan solo partidos de la competición.")
-        seen, ms = set(), []
-        for x in sorted(pool, key=lambda x: x["d"]):
-            kk = (x["d"], x["h"], x["a"])
-            if kk not in seen:
-                seen.add(kk)
-                ms.append(x)
-        base = own if len(own) >= 12 else ms
+                    FX.append(dict(x, div=div, h=H, a=A))
+                    have.add((div, key(H), key(A)))
+                    add += 1
+            diag["calendarios"][code] = dict(api=len(f), nuevos=add, repetidos=dup, sin_emparejar=unres)
+    else:
+        missing.append("Champions League y calendarios de apoyo: falta la clave gratuita FOOTBALL_DATA_KEY.")
+    FX += api_fx
+    if not any(res[d] for d in DIVS if d in res) or not fx_main:
+        missing.append("No se pudo descargar fixtures.csv o los resultados de las ligas principales.")
+        if os.path.exists("data/predictions.json"):
+            print("Fuente no disponible; se conservan los datos anteriores:", missing, file=sys.stderr)
+            return
+    crest = lambda t: crests.get(ALIAS.get(key(t), key(t)))
+    matches, seen_id = [], set()
+    for f in FX:
+        inw = (now < f["utc"] <= now + timedelta(days=HOR)) if f["utc"] else (today <= f["d"] <= today + timedelta(days=HOR))
+        if not (inw or f["status"] == "En juego"):
+            continue
+        div, warns, cap = f["div"], [], False
+        if div in res:
+            ms = res[div]
+            base = ms
+        elif div in api_res:
+            cap = div == "CL"
+            pool = list(api_res[div])
+            if cap:
+                for T in (f["h"], f["a"]):
+                    C = resolve(T, ckeys)
+                    if C:
+                        pool += [dict(x, h=T if x["h"] == C else x["h"], a=T if x["a"] == C else x["a"]) for x in dom[C]]
+                    else:
+                        warns.append(f"No se encontraron partidos de liga de {T}: se usan solo partidos de la competición.")
+            seen, ms = set(), []
+            for x in sorted(pool, key=lambda x: x["d"]):
+                kk = (x["d"], x["h"], x["a"])
+                if kk not in seen:
+                    seen.add(kk)
+                    ms.append(x)
+            base = api_res[div] if len(api_res[div]) >= 12 else ms
+        else:
+            continue
         if not base:
             continue
         lgh = sum(m["hg"] for m in base) / len(base) or 1.4
         lga = sum(m["ag"] for m in base) / len(base) or 1.1
-        matches.append(predict(dict(div=f["div"], d=f["d"], t=f["t"], h=f["h"], a=f["a"]), ms, lgh, lga, cap, warns))
-    if not res:
-        missing.append("No se pudo descargar ningún archivo de resultados.")
-    if not fx:
-        missing.append("No se pudo descargar fixtures.csv (calendario de próximos partidos).")
-    if (not res or not fx) and os.path.exists("data/predictions.json"):
-        # No sobrescribir datos buenos con una descarga fallida: se conservan los anteriores.
-        print("Fuente no disponible; se conservan los datos anteriores:", missing, file=sys.stderr)
-        return
-    now = datetime.now(timezone.utc).isoformat(timespec="minutes")
+        p = predict(dict(div=div, d=f["d"], h=f["h"], a=f["a"]), ms, lgh, lga, cap, warns)
+        if p["id"] in seen_id:
+            continue
+        seen_id.add(p["id"])
+        p.update(utc=f["utc"].isoformat(timespec="minutes") if f["utc"] else None, status=f["status"],
+                 crest=dict(h=crest(f["h"]), a=crest(f["a"])))
+        matches.append(p)
+    matches.sort(key=lambda m: (m["utc"] or m["date"], m["id"]))
+    diag["partidos"] = {}
+    for m in matches:
+        diag["partidos"][m["div"]] = diag["partidos"].get(m["div"], 0) + 1
+    nowi = now.isoformat(timespec="minutes")
     os.makedirs("data", exist_ok=True)
-    leagues = [dict(div=d, country=DIVS[d][0], name=DIVS[d][1]) for d in DIVS if d in res]
-    leagues += [dict(div=c, country=FD_COMP[c][0], name=FD_COMP[c][1]) for c in FD_COMP if c in api_res]
-    json.dump(dict(updated=now, source="football-data.co.uk (CSV gratuitos)", leagues=leagues, matches=matches,
-                   missing=missing), open("data/predictions.json", "w", encoding="utf-8"), ensure_ascii=False)
-    # Historial: guardar picks antes del partido y comprobarlos después
+    names = {d: (DIVS[d][0], DIVS[d][1]) for d in DIVS}
+    names.update({k: (v[0], v[1]) for k, v in EXTRA.items()})
+    names.update(FD_COMP)
+    leagues = [dict(div=d, country=names[d][0], name=names[d][1]) for d in names if d in res or d in api_res]
+    src = "football-data.co.uk (CSV)" + (" + football-data.org (API gratuita)" if FD_KEY else "")
+    json.dump(dict(updated=nowi, source=src, leagues=leagues, matches=matches, missing=missing, diag=diag),
+              open("data/predictions.json", "w", encoding="utf-8"), ensure_ascii=False)
+    # Historial: guardar picks antes del partido y comprobarlos después (nunca se reescriben resultados ya cerrados)
     try:
         hist = json.load(open("data/history.json", encoding="utf-8"))
     except Exception:
         hist = []
     known = {h["id"] for h in hist}
     for m in matches:
+        if m["status"] != "Próximo" or (m["utc"] and datetime.fromisoformat(m["utc"]) <= now):
+            continue
         for k in m["markets"]:
             hid = f"{m['id']}|{k['id']}"
             if k["p"] >= .6 and k["id"] != "G+0.5" and hid not in known:
-                hist.append(dict(id=hid, div=m["div"], date=m["date"], home=m["home"], away=m["away"], mid=k["id"],
-                                 cat=k["cat"], label=k["label"], p=k["p"], conf=k["conf"], saved=now, ok=None))
+                hist.append(dict(id=hid, div=m["div"], date=m["date"], utc=m["utc"], home=m["home"], away=m["away"],
+                                 mid=k["id"], cat=k["cat"], label=k["label"], p=k["p"], conf=k["conf"], saved=nowi, ok=None))
     idx = {(m["div"], str(m["d"]), m["h"], m["a"]): m for ms in list(res.values()) + list(api_res.values()) for m in ms}
     for h in hist:
         if h["ok"] is None and h["date"] < str(today):
