@@ -309,7 +309,7 @@ def fd_json(code, qs=""):
 
 
 def main():
-    today, now = date.today(), datetime.now(timezone.utc)
+    today, now = datetime.now(ZoneInfo("America/Bogota")).date(), datetime.now(timezone.utc)
     y = today.year if today.month >= 7 else today.year - 1
     seasons = [f"{(y - 1) % 100:02d}{y % 100:02d}", f"{y % 100:02d}{(y + 1) % 100:02d}"]
     res, missing, diag = {}, [], {"resultados": {}, "calendarios": {}}
@@ -383,8 +383,8 @@ def main():
     else:
         missing.append("Champions League y calendarios de apoyo: falta la clave gratuita FOOTBALL_DATA_KEY.")
     FX += api_fx
-    if not any(res[d] for d in DIVS if d in res) or not fx_main:
-        missing.append("No se pudo descargar fixtures.csv o los resultados de las ligas principales.")
+    if not fx_main and not fx_new and not api_fx:
+        missing.append("No se pudo descargar ningún calendario (fixtures.csv, new_league_fixtures.csv ni API).")
         if os.path.exists("data/predictions.json"):
             print("Fuente no disponible; se conservan los datos anteriores:", missing, file=sys.stderr)
             return
