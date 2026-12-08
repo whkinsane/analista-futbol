@@ -14,6 +14,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: python build.py
+        env:
+          FOOTBALL_DATA_KEY: ${{ secrets.FOOTBALL_DATA_KEY }}
       - run: |
           git config user.name "actualizador"
           git config user.email "actualizador@users.noreply.github.com"
